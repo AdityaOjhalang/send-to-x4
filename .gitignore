@@ -1,0 +1,8 @@
+# Your library stays on your computer
+Books/
+covers/
+Sleep screens/
+*.json
+work-*/
+__pycache__/
+*.tmp

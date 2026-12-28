@@ -1,0 +1,32 @@
+name: test
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: choco install calibre -y --no-progress
+      - run: python test_sync.py
+      - run: python test_library.py
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install --cask calibre
+      # The Python that comes with Apple's tools is the oldest one the app has to run on.
+      - run: /usr/bin/python3 --version && /usr/bin/python3 test_sync.py
+      - run: /usr/bin/python3 test_library.py
+      - run: bash test_mac.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen-${{ matrix.os }}
+          path: screen*.png
