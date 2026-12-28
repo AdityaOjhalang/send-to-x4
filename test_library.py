@@ -53,6 +53,14 @@ class LibraryTest(unittest.TestCase):
         self.add("Piranesi", "Susanna Clarke", anyway=True)
         self.assertEqual((len(library.books), len(self.files())), (5, 5))
 
+    def test_same_book_in_calibre(self):
+        book = lambda title, series="", n=0: dict(title=title, author="B. S.", series=series, n=n)
+        ours = [book("The Final Empire", "Mistborn", 1), book("The Well of Ascension", "Mistborn", 2), book("The Hero of Ages", "Mistborn", 3)]
+        for title, n in (("Mistborn: The Final Empire", 0), ("Mistborn 2 - Well of Ascension", 1), ("3-The Hero of Ages", 2)):
+            self.assertEqual([library.same_book(x, book(title)) for x in ours], [i == n for i in range(3)])
+        dune = book("Dune", "Dune", 1)
+        self.assertEqual([library.same_book(dune, book(t)) for t in ("Dune", "Dune Messiah", "Children of Dune", "Heretics of Dune")], [True, False, False, False])
+
     def test_text_file_and_accents(self):
         f = TMP / "Caf\u00e9 notes.txt"  # the app saves an upload under its cleaned name
         f.write_text("Hello there.\n\nSecond paragraph.", encoding="utf-8")

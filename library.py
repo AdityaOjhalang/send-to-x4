@@ -93,8 +93,13 @@ def clean(name):
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", unicodedata.normalize("NFC", name)).strip(" .")[:70].strip(" .") or "Book"
 
 
+def without_series(title, series):
+    """"Mistborn 2 - Well of Ascension" and "2-Well of Ascension" become "wellofascension"."""
+    return plain(re.sub(rf"^(?:{re.escape(series)}\b)?\W*(?:book\s*)?\d*\W*", "", title, flags=re.I)) or plain(title)
+
+
 def same_book(a, b):
-    """Same author, and the same place in a series or the same title. One of the titles may lack a subtitle."""
+    """Same author, and the same place in a series or the same title. One of the titles may lack a subtitle or name the series."""
     who = [{plain(name.split()[-1]) for name in x["author"].split(" & ")} for x in (a, b)]
     if not who[0] & who[1] and "Unknown author" not in (a["author"], b["author"]):
         return False
@@ -103,6 +108,8 @@ def same_book(a, b):
         return True
     if a["series"] and b["series"]:
         return plain(a["series"]) == plain(b["series"]) and a["n"] == b["n"]
+    if len({without_series(x["title"], a["series"] or b["series"]) for x in (a, b)}) == 1:
+        return True
     short = [plain(re.split(r"[:(\[]| - ", x["title"])[0]) for x in (a, b)]
     return short[0] == full[1] or full[0] == short[1]
 
