@@ -12,14 +12,14 @@ if ! python=$(python3 -c 'import sys; assert sys.version_info >= (3, 9); print(s
 fi
 mkdir -p "$home" "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$here"/{app,library,sleep,x4}.py "$here"/{page.html,icon.png} "$home/"
-if [ -e "$home/books.json" ]; then
+if grep -qs '"id"' "$home/books.json"; then
   echo "Kept the library that is already on this Mac."
 else
   for f in books read reading synced_read on_x4 sleep; do
     if [ -e "$here/$f.json" ]; then cp "$here/$f.json" "$home/"; fi
   done
   for f in Books covers "Sleep screens"; do
-    if [ -e "$here/$f" ]; then cp -R "$here/$f" "$home/"; fi
+    if [ -e "$here/$f" ]; then mkdir -p "$home/$f"; cp -R "$here/$f/." "$home/$f/"; fi
   done
 fi
 
@@ -40,6 +40,8 @@ cat > "$app/Contents/Info.plist" <<'END'
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>LSUIElement</key><true/>
+  <!-- Without this, a Mac starts a script, and the browser it opens, in slow Intel mode. -->
+  <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>
   <key>NSLocalNetworkUsageDescription</key><string>To find your X4 and send books to it.</string>
 </dict></plist>
 END

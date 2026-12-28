@@ -21,11 +21,16 @@ def save():
 def view():
     there = set(data["on_x4"])
     return dict(mode=data["mode"], screens=[dict(id=s["id"], title=s["title"], on=s["on"], pending=s["on"] != (s["file"] in there)) for s in data["screens"]],
-                pending=len(there ^ set(wanted())) + (data["mode"] != data["mode_on_x4"]))
+                pending=len(there ^ set(wanted())) + mode_changed())
 
 
 def wanted():
     return [s["file"] for s in data["screens"] if s["on"]]
+
+
+def mode_changed():
+    """True if the X4 needs another setting. Without pictures there is nothing to switch to."""
+    return data["mode"] != data["mode_on_x4"] and (bool(wanted()) or data["mode"] not in ("pictures", "both"))
 
 
 def add(bmp, title):

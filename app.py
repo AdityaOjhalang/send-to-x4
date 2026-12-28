@@ -53,8 +53,7 @@ status = {"state": "idle"}
 def sync_sleep(reader, screens):
     had, mode = set(sleep.data["on_x4"]), sleep.data["mode"]
     try:
-        change = mode != sleep.data["mode_on_x4"] and (screens or mode not in ("pictures", "both"))
-        if x4.sync_sleep(reader, sleep.FOLDER, screens, had, sleep.MODES[mode] if change else None, status):
+        if x4.sync_sleep(reader, sleep.FOLDER, screens, had, sleep.MODES[mode] if sleep.mode_changed() else None, status):
             sleep.data["mode_on_x4"] = mode
     finally:
         with sleep.lock:
