@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the Mac app next to a small library, opens it like a user, uses it, closes its page, and opens it again.
-set -ex
+set -e
 export PATH="/usr/bin:$PATH"
 from=$(mktemp -d)
 cp ./*.py page.html icon.png install-mac.sh "$from/"
@@ -20,7 +20,7 @@ gone() { ! pgrep -f "Send to X4/app.py" && ! pgrep -f "user-data-dir=.*send-to-x
 for round in 1 2; do
   open "$app"
   wait_for up | grep "A Test"
-  wait_for page_open
+  wait_for page_open || { lsof -nP -iTCP:8765; pgrep -fl "send-to-x4|Send to X4" | cut -c1-300; screencapture -x "screen-fail.png"; exit 1; }
   sleep 4
   screencapture -x "screen$round.png" || true
   pkill -f "send-to-x4-window.*type=renderer" || pkill -f "type=renderer.*send-to-x4-window" || pkill -f "type=renderer"
