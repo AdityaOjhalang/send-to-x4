@@ -1,16 +1,52 @@
 """The books in the app: add, edit, remove. Files live in Books/, covers in covers/, details in books.json."""
-import json, os, re, shutil, sqlite3, subprocess, sys, threading, unicodedata, uuid, zipfile
+import hashlib, json, os, re, shutil, sqlite3, subprocess, sys, threading, time, unicodedata, uuid, zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).parent
 BOOKS_DIR, COVERS, LIST = HERE / "Books", HERE / "covers", HERE / "books.json"
+GONE = HERE / "gone.json"             # what was removed: {id: {at, files}}
+FROM_CALIBRE = HERE / "calibre.json"  # {id in this computer's Calibre: id here}
 CALIBRE = Path("/Applications/calibre.app/Contents/MacOS" if sys.platform == "darwin" else r"C:\Program Files\Calibre2")
 CALIBRE_LIBRARY = Path.home() / "Calibre Library"
 FORMATS = (".epub", ".azw3", ".mobi", ".azw", ".fb2", ".docx", ".txt", ".html", ".rtf", ".odt", ".pdf")
-FIRST_LOCAL_ID = 1_000_000  # below this, an id is the book's id in Calibre
+FIRST_ID = 2 ** 48  # ids from before computers shared a library are smaller
 lock = threading.RLock()
-books = json.loads(LIST.read_text(encoding="utf-8")) if LIST.exists() else []
+
+
+def load(file, empty):
+    return json.loads(file.read_text(encoding="utf-8")) if file.exists() else empty
+
+
+def store(file, data):
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, file)
+
+
+def new_id(seed):
+    """The same on every computer for the same seed."""
+    return FIRST_ID + int(hashlib.sha256(seed).hexdigest()[:12], 16)
+
+
+def migrate(home):
+    """Gives the books of an older version their new ids. The list is saved last, so it can start over."""
+    old = load(home / "books.json", [])
+    ids = {b["id"]: new_id(b["file"].encode()) for b in old if b["id"] < FIRST_ID}
+    if not ids:
+        return
+    store(home / "calibre.json", {str(i): n for i, n in ids.items() if i < 1_000_000})
+    for name in ("read", "reading", "synced_read", "on_x4"):
+        file = home / f"{name}.json"
+        store(file, sorted(ids.get(i, i) for i in load(file, [])))
+    for i, n in ids.items():
+        if (home / "covers" / f"{i}.jpg").exists():
+            os.replace(home / "covers" / f"{i}.jpg", home / "covers" / f"{n}.jpg")
+    store(home / "books.json", [{**b, "id": ids.get(b["id"], b["id"])} for b in old])
+
+
+migrate(HERE)
+books, gone = load(LIST, []), load(GONE, {})
 
 
 class Problem(Exception):
@@ -22,9 +58,13 @@ class Duplicate(Problem):
 
 
 def save():
-    tmp = LIST.with_suffix(".tmp")
-    tmp.write_text(json.dumps(books, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, LIST)
+    store(LIST, books)
+
+
+def bury(item_id, files):
+    """Remembers a removal, so that the other computers follow it."""
+    gone[str(item_id)] = {"at": time.time(), "files": files}
+    store(GONE, gone)
 
 
 def get(book_id):
@@ -80,7 +120,10 @@ def path_for(b, folder=None):
     else:
         folder, name = "Single Books", f"{clean(b['title'])} - {clean(b['author'])}"
     taken = {x["file"].split("/")[1].casefold() for x in books if x["id"] != b["id"]}
-    return f"{folder}/{name}.epub" if f"{name}.epub".casefold() not in taken else f"{folder}/{name} ({b['id']}).epub"
+    free, n = name, 2
+    while f"{free}.epub".casefold() in taken:
+        free, n = f"{name} ({n})", n + 1
+    return f"{folder}/{free}.epub"
 
 
 def details(title, author, series, n):
@@ -145,7 +188,8 @@ def guess(src, work, fallback):
     return title, author, series, n
 
 
-def add(src, name, calibre_id=None, anyway=False):
+def add(src, name, calibre_id=None, anyway=False, place=None):
+    """place: where the book already is on the X4 ("folder/name.epub", or "/name.epub" if it needs a folder)."""
     src, kind = Path(src), Path(name).suffix.lower()
     if kind not in FORMATS:
         raise Problem(f"{kind or 'This'} files are not supported. Use EPUB, AZW3, MOBI, FB2, DOCX, TXT or PDF.")
@@ -173,14 +217,25 @@ def add(src, name, calibre_id=None, anyway=False):
             twin = next((x for x in books if same_book(x, b)), None)
             if twin and not anyway:
                 raise Duplicate(f"You already have this: {twin['title']} by {twin['author']}.")
-            b["id"] = calibre_id or max([FIRST_LOCAL_ID, *(x["id"] for x in books)]) + 1
+            b["id"] = None
             b["file"] = path_for(b)
+            if place:
+                folder, name = place.split("/")
+                b["file"] = f"{folder or b['file'].split('/')[0]}/{name}"
+            b["id"] = new_id(b["file"].encode())
+            if any(x["id"] == b["id"] for x in books):
+                b["id"] = new_id(uuid.uuid4().bytes)
+            b["changed"] = -1 if place else time.time()  # details that someone looked at win from those of a found book
+            if twin:
+                b["anyway"] = True
             write(b, src)
             if (work / "cover.jpg").exists():
                 COVERS.mkdir(exist_ok=True)
                 shutil.copyfile(work / "cover.jpg", COVERS / f"{b['id']}.jpg")
             books.append(b)
             save()
+            if calibre_id:
+                store(FROM_CALIBRE, {**load(FROM_CALIBRE, {}), str(calibre_id): b["id"]})
         return b
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -200,6 +255,7 @@ def edit(book_id, title, author, series, n):
             new["file"] = path_for(new, folder)
             if new == b:
                 continue
+            new["changed"] = time.time()
             write(new, BOOKS_DIR / b["file"])
             if new["file"] != b["file"]:
                 drop_file(b["file"])
@@ -209,13 +265,52 @@ def edit(book_id, title, author, series, n):
         return {c["id"] for c, _ in changes}
 
 
-def remove(book_id):
+def remove(book_id, everywhere=True):
     with lock:
         b = get(book_id)
         books.remove(b)
+        if everywhere:
+            bury(book_id, [b["file"], *b.get("old", [])])
         save()
         drop_file(b["file"])
         (COVERS / f"{book_id}.jpg").unlink(missing_ok=True)
+
+
+def insert(b, src, cover=None):
+    """Takes in a book from another computer. src is moved."""
+    with lock:
+        dst = BOOKS_DIR / b["file"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        COVERS.mkdir(exist_ok=True)
+        try:
+            if cover and cover.exists():
+                shutil.copyfile(cover, COVERS / f"{b['id']}.jpg")
+            else:
+                tool("ebook-meta", dst, "--get-cover", COVERS / f"{b['id']}.jpg")
+        except Problem:
+            pass  # it only misses its cover
+        books.append({**b, "size": dst.stat().st_size})
+        save()
+
+
+def update(new):
+    """Takes over details that were edited on another computer."""
+    with lock:
+        b = get(new["id"])
+        src, dst = BOOKS_DIR / b["file"], BOOKS_DIR / new["file"]
+        new = {**new, "size": b["size"]}
+        try:
+            write(new, src)
+        except Problem:  # no Calibre here: the list is right, the file keeps its old details inside
+            dst.parent.mkdir(exist_ok=True)
+            if src != dst:
+                shutil.copyfile(src, dst)
+        if new["file"] != b["file"]:
+            drop_file(b["file"])
+        b.clear()
+        b.update(new)
+        save()
 
 
 def calibre_new():
@@ -225,11 +320,15 @@ def calibre_new():
         return []
     db = sqlite3.connect(db_file.as_uri() + "?mode=ro", uri=True)
     try:
-        rows = db.execute("select b.id, b.title, b.path, d.name, lower(d.format) from books b join data d on d.book = b.id order by b.title").fetchall()
+        rows = db.execute("select b.id, b.title, b.path, d.name, lower(d.format), (select group_concat(replace(a.name, '|', ','), ' & ') from "
+                          "books_authors_link l join authors a on a.id = l.author where l.book = b.id) from books b join data d on d.book = b.id "
+                          "order by b.title").fetchall()
     finally:
         db.close()
-    have, best = {b["id"] for b in books}, {}
-    for i, title, folder, name, kind in rows:
+    ids, best = {b["id"] for b in books}, {}
+    have = {int(c) for c, i in load(FROM_CALIBRE, {}).items() if i in ids}
+    have |= {r[0] for r in rows for b in books if same_book(b, {"title": r[1], "author": r[5] or "Unknown author", "series": ""})}
+    for i, title, folder, name, kind, _ in rows:
         rank = FORMATS.index("." + kind) if "." + kind in FORMATS else None
         if i not in have and rank is not None and (i not in best or rank < best[i][0]):
             best[i] = (rank, title, CALIBRE_LIBRARY / folder / f"{name}.{kind}")

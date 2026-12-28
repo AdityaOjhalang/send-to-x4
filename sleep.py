@@ -1,21 +1,46 @@
 """Sleep screens: 480x800 pictures in Sleep screens/, listed in sleep.json. Free art comes from the Art Institute of Chicago."""
-import json, os, re, struct, threading, urllib.error, urllib.parse, urllib.request
+import copy, json, re, struct, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
-from library import HERE, Problem, clean
+import library
+from library import FIRST_ID, HERE, Problem, clean, load, new_id, store
 
 FOLDER, LIST = HERE / "Sleep screens", HERE / "sleep.json"
 WIDTH, HEIGHT = 480, 800
 MODES = {"pictures": "Custom", "cover": "Cover", "both": "Cover + Custom", "stats": "Reading Stats"}  # ours: name on the X4
 lock = threading.RLock()
+EMPTY = {"mode": "", "mode_on_x4": "", "on_x4": [], "screens": []}
+
+
+def file_name(title, screen_id):
+    return f"{clean(title)[:40].strip()} {screen_id}.bmp"  # the id keeps names unique for good: the X4 caches by name
+
+
+def migrate(home):
+    """Gives the pictures of an older version ids that are the same on every computer."""
+    old, folder = load(home / "sleep.json", EMPTY), home / "Sleep screens"
+    if all(s["id"] >= FIRST_ID for s in old["screens"]):
+        return
+    new = {}
+    for s in old["screens"]:
+        if (folder / s["file"]).exists():
+            bmp = (folder / s["file"]).read_bytes()
+            i = new_id(bmp)
+            new[i] = {**s, "id": i, "file": file_name(s["title"], i)}
+            (folder / new[i]["file"]).write_bytes(bmp)
+    store(home / "sleep.json", {**old, "screens": list(new.values())})
+    for s in old["screens"]:
+        if s["file"] not in {n["file"] for n in new.values()}:
+            (folder / s["file"]).unlink(missing_ok=True)
+
+
+migrate(HERE)
 # on_x4: files this app put there. mode_on_x4: the mode it last set.
-data = json.loads(LIST.read_text(encoding="utf-8")) if LIST.exists() else {"next": 1, "mode": "", "mode_on_x4": "", "on_x4": [], "screens": []}
+data = copy.deepcopy(load(LIST, EMPTY))
 
 
 def save():
-    tmp = LIST.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, LIST)
+    store(LIST, data)
 
 
 def view():
@@ -39,13 +64,15 @@ def add(bmp, title):
         raise Problem("That picture could not be converted.")
     title = " ".join(title.split())[:120] or "Picture"
     with lock:
-        n = data["next"]
-        file = f"{clean(title)[:40].strip()} {n}.bmp"  # the number keeps names unique for good: the X4 caches by name
+        n = new_id(bmp)
+        if any(s["id"] == n for s in data["screens"]):
+            turn([n], True)
+            return n
+        file = file_name(title, n)
         FOLDER.mkdir(exist_ok=True)
         (FOLDER / file).write_bytes(bmp)
-        data["next"] = n + 1
-        data["screens"].append({"id": n, "title": title, "file": file, "on": True})
-        data["mode"] = data["mode"] or "pictures"
+        data["screens"].append({"id": n, "title": title, "file": file, "on": True, "changed": time.time()})
+        first_mode()
         save()
     return n
 
@@ -60,17 +87,22 @@ def get(screen_id):
 def turn(ids, on):
     with lock:
         for i in ids:
-            get(i)["on"] = bool(on)
+            get(i).update(on=bool(on), changed=time.time())
         if on:
-            data["mode"] = data["mode"] or "pictures"
+            first_mode()
         save()
+
+
+def first_mode():
+    if not data["mode"]:
+        data.update(mode="pictures", mode_at=time.time())
 
 
 def set_mode(mode):
     if mode not in MODES:
         raise Problem("Unknown choice.")
     with lock:
-        data["mode"] = mode
+        data.update(mode=mode, mode_at=time.time())
         save()
 
 
@@ -79,6 +111,7 @@ def remove(screen_id):
         s = get(screen_id)
         data["screens"].remove(s)
         save()
+        library.bury(screen_id, [s["file"]])
         (FOLDER / s["file"]).unlink(missing_ok=True)
 
 

@@ -33,6 +33,8 @@ class Fake(BaseHTTPRequestHandler):
             if u.path == "/api/files":
                 if not at(q["path"]).is_dir(): return self.answer(500)
                 return self.answer(200, json.dumps([{"name": f.name, "size": 0 if f.is_dir() else f.stat().st_size, "isDirectory": f.is_dir()} for f in at(q["path"]).iterdir()]).encode())
+            if u.path == "/download":
+                f = at(q["path"]); return self.answer(200, f.read_bytes()) if f.is_file() else self.answer(404)
             if u.path == "/api/settings":
                 if method == "GET": return self.answer(200, json.dumps([{"key": "sleepScreen", "options": ["None", "Dark", "Light", "Custom", "Cover"], "value": s.mode}]).encode())
                 s.mode = json.loads(data)["sleepScreen"]; return self.answer(200)

@@ -339,7 +339,7 @@ form.onsubmit = async e => {
 };
 $("#remove").onclick = async e => {
   if (e.target.textContent === "Remove book") { e.target.textContent = "Click again to remove"; return; }
-  try { await call("remove", {id: editing.id}); $("#editBox").close(); await load(); toast(editing.onX4 ? "Removed here. It stays on the X4 until you delete it there." : "Removed."); } catch (x) { fail(x); }
+  try { await call("remove", {id: editing.id}); $("#editBox").close(); await load(); toast(editing.onX4 ? "Removed. Your other computer follows when it syncs. The file stays on the X4." : "Removed."); } catch (x) { fail(x); }
 };
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
 
@@ -479,7 +479,7 @@ async function watch() {
   if (s.state === "finding") say("Looking for your X4...", el("progress"));
   if (s.state === "running") say(s.total ? `${s.done} of ${s.total}: ${s.current}` : "Connected. Checking what is there...", el("progress", {max: s.total || 1, value: s.done + s.percent / 100}));
   if (busy) return setTimeout(watch, 1000);
-  const parts = [[s.sent, "sent"], [s.moved, "moved"], [s.screens, s.screens === 1 ? "sleep screen sent" : "sleep screens sent"], [s.removed, "old copies removed"], [s.finished, "finished on your X4 and now marked read here"]].filter(p => p[0]).map(p => p.join(" "));
+  const parts = [[s.got, "added here from your X4"], [s.dropped, "removed here, as on your other computer"], [s.sent, "sent"], [s.moved, "moved"], [s.screens, s.screens === 1 ? "sleep screen sent" : "sleep screens sent"], [s.removed, "old copies removed"], [s.finished, "finished on your X4 and now marked read here"]].filter(p => p[0]).map(p => p.join(" "));
   const got = parts.length ? parts.join(", ") + "." : "";
   const fails = s.failed?.length ? [el("ul", {}, ...s.failed.map(f => el("li", {textContent: `${f.title}: ${f.reason}`})))] : [];
   const close = el("button", {className: "btn", textContent: "Close", style: "margin-top:10px;padding:4px 12px", onclick: () => $("#status").hidden = true});

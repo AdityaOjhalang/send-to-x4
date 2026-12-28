@@ -5,37 +5,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import library
+import shared
 import sleep
 import x4
 from library import HERE
+from shared import ON_X4_FILE, READ_FILE, READING_FILE, SYNCED_FILE, load_ids, save_ids, set_mark
 
-READ_FILE = HERE / "read.json"
-READING_FILE = HERE / "reading.json"
-SYNCED_FILE = HERE / "synced_read.json"  # books that were in /Read on the X4 after the last sync
-ON_X4_FILE = HERE / "on_x4.json"         # books whose latest version is on the X4
 PORT = int(os.environ.get("X4_PORT", 8765))
 PROFILE = Path(tempfile.gettempdir()) / "send-to-x4-window"
-lock = threading.Lock()
 FILES = {"/": ("page.html", "text/html; charset=utf-8"), "/icon.png": ("icon.png", "image/png")}
-
-
-def load_ids(file):
-    return set(json.loads(file.read_text())) if file.exists() else set()
-
-
-def save_ids(file, ids):
-    tmp = file.with_suffix(".tmp")
-    tmp.write_text(json.dumps(sorted(ids & {b["id"] for b in library.books})))
-    os.replace(tmp, file)
-
-
-def set_mark(ids, file, on):
-    """A book is read, being read, or neither: setting one mark clears the other."""
-    other = READING_FILE if file == READ_FILE else READ_FILE
-    with lock:
-        save_ids(file, load_ids(file) | set(ids) if on else load_ids(file) - set(ids))
-        if on:
-            save_ids(other, load_ids(other) - set(ids))
 
 
 def listing():
@@ -50,8 +28,8 @@ sync_lock = threading.Lock()
 status = {"state": "idle"}
 
 
-def sync_sleep(reader, screens):
-    had, mode = set(sleep.data["on_x4"]), sleep.data["mode"]
+def sync_sleep(reader, screens, had):
+    mode = sleep.data["mode"]
     try:
         if x4.sync_sleep(reader, sleep.FOLDER, screens, had, sleep.MODES[mode] if sleep.mode_changed() else None, status):
             sleep.data["mode_on_x4"] = mode
@@ -70,22 +48,34 @@ def run_sync():
         except (*x4.OFFLINE, x4.Refused, ValueError, KeyError):
             raise ConnectionError(x4.NOT_FOUND)
         status["state"] = "running"
+        try:
+            card = shared.take_from_x4(reader, status)
+        except x4.OFFLINE as e:
+            raise ConnectionError(x4.STOPPED) from e
         known, arrived = load_ids(SYNCED_FILE), set()
         try:
             read, now = load_ids(READ_FILE), load_ids(READING_FILE)
             order = sorted(library.books, key=lambda b: (b["id"] not in now, b["id"] in read))  # current book first, read ones last
             screens = sleep.wanted()
-            status["total"] = len(order) + len(set(screens) | set(sleep.data["on_x4"]))
-            sync_sleep(reader, screens)
+            had = set(sleep.data["on_x4"]) | card.off
+            status.update(done=0, total=len(order) + len(set(screens) | had))
+            sync_sleep(reader, screens, had)
             x4.sync(reader, order, library.BOOKS_DIR, read, known, arrived, status, lambda i: set_mark([i], READ_FILE, True))
         finally:
             save_ids(SYNCED_FILE, known)
+            shared.note(synced=time.time())
             save_ids(ON_X4_FILE, load_ids(ON_X4_FILE) | arrived)
             with library.lock:
                 for b in library.books:
                     if b["id"] in arrived:
                         b.pop("old", None)
                 library.save()
+        try:
+            shared.give_to_x4(reader, card)
+        except x4.OFFLINE as e:
+            raise ConnectionError(x4.STOPPED) from e
+        except x4.Refused as e:
+            status["failed"].append({"title": "The list for your other computers", "reason": str(e)})
         status["state"] = "done"
     except Exception as e:
         status.update(state="error", message=str(e))
@@ -203,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply({"error": "already syncing"}, code=409)
                 status.clear()
                 status.update(state="finding", message="", current="", percent=0, done=0, total=0,
-                              sent=0, moved=0, skipped=0, finished=0, removed=0, screens=0, failed=[])
+                              got=0, dropped=0, sent=0, moved=0, skipped=0, finished=0, removed=0, screens=0, failed=[])
                 threading.Thread(target=run_sync, daemon=True).start()
             else:
                 return self.reply({"error": "not found"}, code=404)

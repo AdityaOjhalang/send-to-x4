@@ -1,12 +1,13 @@
 """Talks to an Xteink X4 running CrossInk or CrossPoint over Wi-Fi. One request at a time. Never overwrites.
 
 Deletes only a book's own old copies (its "old" paths in books.json) after the new copy has arrived complete,
-book folders that became empty, and sleep pictures it sent earlier that are now turned off.
+book folders that became empty, sleep pictures it sent earlier that are now turned off, and its own old list.
 """
 import http.client, json, socket, time, unicodedata, uuid
 from urllib.parse import quote, urlencode
 
 NOT_FOUND = "Can't find your X4. On the X4, open File Transfer > Join a Network, keep that screen open, and try again."
+STOPPED = "The X4 stopped answering. Wake it, open File Transfer again, and click Sync to continue."
 OFFLINE = (OSError, http.client.HTTPException)
 
 
@@ -94,6 +95,47 @@ class X4:
         self.call("POST", "/upload?path=" + quote(folder), body(),
                   {"Content-Type": "multipart/form-data; boundary=" + mark,
                    "Content-Length": str(len(head) + size + len(tail))}, timeout=120)
+
+
+    def download(self, path, dst, progress):
+        con = http.client.HTTPConnection(self.host, timeout=60)
+        try:
+            con.request("GET", "/download?path=" + quote(path))
+            reply = con.getresponse()
+            if reply.status != 200:
+                raise Refused(reply.read().decode("utf-8", "replace")[:200] or f"error {reply.status}")
+            size, got = int(reply.getheader("Content-Length")), 0
+            with open(dst, "wb") as f:
+                while chunk := reply.read(16384):
+                    f.write(chunk)
+                    got += len(chunk)
+                    progress(got * 100 // size)
+        finally:
+            con.close()
+        if got != size:
+            raise ConnectionError("the X4 stopped halfway")
+
+    def epubs(self):
+        """The paths of all EPUBs on the card."""
+        found, todo = [], ["/"]
+        while todo:
+            folder = todo.pop()
+            try:
+                inside = self.files(folder)
+            except Refused:
+                continue
+            for e in inside.values():
+                path = f"{folder.rstrip('/')}/{e['name']}"
+                if e["name"].startswith(".") or key(e["name"]) in NOT_BOOKS:
+                    continue
+                if e["isDirectory"]:
+                    todo.append(path)
+                elif key(e["name"]).endswith(".epub"):
+                    found.append(path)
+        return found
+
+
+NOT_BOOKS = {"sleep", "fonts", "system volume information", "xtcache", "found.000"}
 
 
 def key(name):
@@ -227,7 +269,7 @@ def sync(x4, books, library, read, known, arrived, status, finished_on_x4):
             lost += 1
             status["failed"].append({"title": b["title"], "reason": "lost the connection"})
             if lost == 2:
-                raise ConnectionError("The X4 stopped answering. Wake it, open File Transfer again, and click Sync to continue.") from e
+                raise ConnectionError(STOPPED) from e
             time.sleep(2)
             for p in [p for p in seen if p != "/"]:
                 del seen[p]  # not sure what arrived: look again
