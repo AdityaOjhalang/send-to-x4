@@ -20,7 +20,9 @@ class Fake(BaseHTTPRequestHandler):
 
     def handle_one(self, method):
         s = self.server
-        if s.busy.locked(): s.problems.append("two requests at once")
+        # The app can see an answer a moment before the thread that gave it is done.
+        if s.busy.acquire(timeout=0.3): s.busy.release()
+        else: s.problems.append("two requests at once")
         with s.busy:
             u = urlsplit(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
             data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
