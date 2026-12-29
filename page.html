@@ -31,6 +31,9 @@ nav button span:last-child{color:var(--dim);font-size:13px;font-variant-numeric:
 nav button[aria-pressed=true] span:last-child{color:inherit}
 nav h2{font-size:14px;color:var(--dim);padding:18px 10px 5px}
 .do{display:grid;gap:8px;padding-top:14px}
+#space{padding:8px 2px 0;font-size:13px;color:var(--dim)}
+#space b{color:var(--ink);font-size:14px}
+#space meter{display:block;width:100%;height:9px;margin:5px 0}
 .btn{border:1px solid var(--line);background:var(--raise);border-radius:7px;padding:9px 14px}
 .btn:hover{border-color:var(--dim)}
 .main{background:var(--ink);border-color:var(--ink);color:var(--page);font-weight:600}
@@ -116,7 +119,7 @@ body.over::after{content:"Drop books or pictures to add them";position:fixed;ins
 <aside>
   <div class="brand"><img src="/icon.png" alt=""><h1>Send to X4</h1></div>
   <nav aria-label="Library"></nav>
-  <div class="do"><button class="btn" id="add">Add books</button><button class="btn main" id="sync">Sync to X4</button></div>
+  <div class="do"><button class="btn" id="add">Add books</button><button class="btn main" id="sync">Sync to X4</button><div id="space" hidden></div></div>
 </aside>
 <div id="scroll">
   <div class="top"><input id="q" type="search" placeholder="Search title, author or series" aria-label="Search"><span id="count"></span></div>
@@ -167,7 +170,7 @@ const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const on = (e, name, value) => { e.setAttribute(name, value); return e; };
 const FILTERS = {all: ["All books", () => true], reading: ["Reading now", b => b.reading], unread: ["Not read yet", b => !b.read && !b.reading], read: ["Read", b => b.read]};
-let sleepView = {mode: "", screens: [], pending: 0}, art = null, books = [], filter = "all", busy = false, toastTimer;
+let sleepView = {mode: "", screens: [], pending: 0}, art = null, books = [], space = {}, filter = "all", busy = false, toastTimer;
 
 async function call(path, body, type = "application/json") {
   const r = await fetch("/api/" + path, {method: "POST", headers: {"Content-Type": type}, body: type === "application/json" ? JSON.stringify(body) : body})
@@ -176,7 +179,7 @@ async function call(path, body, type = "application/json") {
   if (!r.ok) throw Object.assign(Error(out.error || "That did not work. Try again."), {duplicate: out.duplicate});
   return out;
 }
-const load = async () => { [books, sleepView] = await Promise.all(["books", "sleep"].map(async p => (await fetch("/api/" + p)).json())); draw(); };
+const load = async () => { [books, sleepView, space] = await Promise.all(["books", "sleep", "space"].map(async p => (await fetch("/api/" + p)).json())); draw(); };
 
 function toast(text, undo) {
   clearTimeout(toastTimer);
@@ -243,6 +246,13 @@ function draw() {
 
   const wait = books.filter(b => b.pending).length + sleepView.pending;
   $("#sync").textContent = busy ? "Syncing..." : wait ? `Sync ${wait} ${wait === 1 ? "change" : "changes"} to X4` : "Sync to X4";
+  $("#space").hidden = !space.size;
+  if (space.size) {
+    const gb = n => (n / 2 ** 30).toFixed(1) + " GB";
+    $("#space").title = "As of the last sync. The reader's own hidden files are not counted.";
+    $("#space").replaceChildren(el("b", {textContent: `About ${gb(space.free)} free on your X4`}), on(el("meter", {max: space.size, value: space.used}), "aria-label", "Space used"),
+      `${gb(space.used)} of ${gb(space.size)} used. Room for about ${(+space.more.toPrecision(2)).toLocaleString("en")} more books.`);
+  }
   $("#add").textContent = filter === "sleep" ? "Add pictures" : "Add books";
   $(".top").hidden = filter === "sleep";
   const refocus = () => { if (active) [...document.querySelectorAll("[data-key]")].find(e => e.dataset.key === active)?.focus({preventScroll: true}); };

@@ -11,6 +11,7 @@ import x4
 from library import HERE
 from shared import ON_X4_FILE, READ_FILE, READING_FILE, SYNCED_FILE, load_ids, save_ids, set_mark
 
+CARD_SIZE = 31_250_000_000  # what a 32 GB card really holds. The X4 does not tell its size or free space.
 PORT = int(os.environ.get("X4_PORT", 8765))
 PROFILE = Path(tempfile.gettempdir()) / "send-to-x4-window"
 FILES = {"/": ("page.html", "text/html; charset=utf-8"), "/icon.png": ("icon.png", "image/png")}
@@ -37,6 +38,16 @@ def sync_sleep(reader, screens, had):
         with sleep.lock:
             sleep.data["on_x4"] = sorted(had)
             sleep.save()
+
+
+def space():
+    """What the last sync saw on the card, or nothing before the first one."""
+    used = library.load(HERE / shared.NOTES, {}).get("used")
+    if used is None:
+        return {}
+    sizes = [b["size"] for b in library.books]
+    free = max(CARD_SIZE - used, 0)
+    return {"used": used, "size": CARD_SIZE, "free": free, "more": int(free / (sum(sizes) / len(sizes))) if sizes else 0}
 
 
 def run_sync():
@@ -72,6 +83,7 @@ def run_sync():
                 library.save()
         try:
             shared.give_to_x4(reader, card)
+            shared.note(used=sum(size for _, size in reader.everything()))
         except x4.OFFLINE as e:
             raise ConnectionError(x4.STOPPED) from e
         except x4.Refused as e:
@@ -110,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(listing())
         elif self.path == "/api/sync":
             self.reply(status)
+        elif self.path == "/api/space":
+            self.reply(space())
         elif self.path == "/api/alive":
             self.stay()
         elif self.path == "/api/calibre":

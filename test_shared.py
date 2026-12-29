@@ -115,6 +115,8 @@ class SharedTest(unittest.TestCase):
         self.pc.post("read", {"ids": [self.pc.id("Emma")], "read": True})
         self.rounds()
         self.assertEqual(self.pc.titles(), ["Dune", "Emma", "Holes"])
+        on_card = sum(p.stat().st_size for p in self.card.rglob("*") if p.is_file())
+        self.assertEqual([c.get("space")["used"] for c in (self.pc, self.mac)], [on_card, on_card])
         self.assertEqual(len(self.on_card()), 3)
         self.assertEqual(self.mac.marks(), {"Dune": "", "Emma": "read", "Holes": ""})
         self.mac.post("read", {"ids": [self.mac.id("Emma")], "read": False})

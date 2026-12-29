@@ -6,6 +6,7 @@ Sends books and sleep screens to an Xteink X4 (CrossInk firmware) over Wi-Fi. Ru
 - Marks books or whole series as read. Sync moves them to the X4's Read folder, and picks up what you finished there.
 - Makes sleep screens from your own pictures or from free museum art.
 
+- Shows about how much space is left on the X4. The X4 does not report this, so the app counts the files and assumes a 32 GB card (`CARD_SIZE` in `app.py`).
 - Keeps one library on all your computers. The X4 carries it, so there is no account.
 
 Your books, covers and marks are never part of this repository.

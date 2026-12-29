@@ -115,8 +115,8 @@ class X4:
         if got != size:
             raise ConnectionError("the X4 stopped halfway")
 
-    def epubs(self):
-        """The paths of all EPUBs on the card."""
+    def everything(self):
+        """[(path, size)] of all files on the card, except the reader's own hidden ones."""
         found, todo = [], ["/"]
         while todo:
             folder = todo.pop()
@@ -126,13 +126,15 @@ class X4:
                 continue
             for e in inside.values():
                 path = f"{folder.rstrip('/')}/{e['name']}"
-                if e["name"].startswith(".") or key(e["name"]) in NOT_BOOKS:
-                    continue
                 if e["isDirectory"]:
                     todo.append(path)
-                elif key(e["name"]).endswith(".epub"):
-                    found.append(path)
+                else:
+                    found.append((path, e["size"]))
         return found
+
+    def epubs(self):
+        return [p for p, _ in self.everything()
+                if key(p).endswith(".epub") and not any(part.startswith(".") or key(part) in NOT_BOOKS for part in p.split("/"))]
 
 
 NOT_BOOKS = {"sleep", "fonts", "system volume information", "xtcache", "found.000"}
