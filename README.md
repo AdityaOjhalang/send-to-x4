@@ -1,15 +1,27 @@
 # Send to X4
 
-Sends books and sleep screens to an Xteink X4 (CrossInk firmware) over Wi-Fi. Runs on Windows and Mac.
+Sends books and sleep screens to an Xteink X4 (CrossInk firmware) over Wi-Fi. Runs on Windows and Mac. No cable, no account, no SD card to take out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/library-dark.jpg">
+  <img alt="The library: books in series with their covers, what you are reading now, and the space left on the X4" src="docs/screenshots/library-light.jpg">
+</picture>
+
+## What it does
 
 - Adds EPUB, AZW3, MOBI, PDF and other books, sorts them into series folders, and spots duplicates.
 - Marks books or whole series as read. Sync moves them to the X4's Read folder, and picks up what you finished there.
 - Makes sleep screens from your own pictures or from free museum art.
-
+- Keeps one library on all your computers. The X4 carries it.
 - Shows about how much space is left on the X4. The X4 does not report this, so the app counts the files and assumes a 32 GB card (`CARD_SIZE` in `app.py`).
-- Keeps one library on all your computers. The X4 carries it, so there is no account.
 
-Your books, covers and marks are never part of this repository.
+| Sleep screens | Free art from the Art Institute of Chicago |
+| --- | --- |
+| ![Sleep screens, drawn in the four greys of the X4](docs/screenshots/sleep-screens.jpg) | ![Search results for storm](docs/screenshots/museum-art.jpg) |
+| **Add books** | **Fix a title, author or series** |
+| ![The Add books window](docs/screenshots/add.jpg) | ![The Edit book window](docs/screenshots/edit.jpg) |
+
+The books in the pictures are in the public domain, with covers from [Standard Ebooks](https://standardebooks.org). Your own books, covers and marks stay on your computers and your X4.
 
 ## Mac
 

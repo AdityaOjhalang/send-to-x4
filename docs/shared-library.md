@@ -1,6 +1,6 @@
 # One library on every computer
 
-**Why:** the PC and the Mac both run the app. Aditya does not want to maintain two libraries.
+**Why:** the PC and the Mac both run the app. Nobody wants to maintain two libraries.
 
 **Approaches:** (1) the X4 carries the library: no account, computers never need to be on together, but each one catches up only when it syncs.
 (2) A cloud folder: needs the same service everywhere and can make conflicting copies. (3) Computer to computer: both must be on. **Picked: 1.**
